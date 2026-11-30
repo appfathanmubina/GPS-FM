@@ -1130,9 +1130,16 @@ function apiGetActivityTeachers(token, activityId, attendanceDate) {
   if (s.user.role !== 'superadmin' && s.user.role !== 'supervisor' && s.user.role !== 'admin_administrasi' && !gpsfmIsPJ_(s.user.userId, activityId)) throw new Error('Anda tidak memiliki akses laporan kegiatan ini.');
   if (!gpsfmActivity_(activityId)) throw new Error('Kegiatan tidak aktif atau tidak ditemukan.');
   const rosterIds = attendanceDate ? gpsfmAttendanceTeacherIds_(activityId,attendanceDate) : null;
-  const assigned = gpsfmRows_('ActivityTeachers').filter(function(a) { return String(a.activityId) === String(activityId) && gpsfmBool_(a.active) && (!rosterIds || rosterIds.indexOf(String(a.teacherId))>=0); });
   const assignedIds = {};
-  assigned.forEach(function(a) { assignedIds[String(a.teacherId)] = true; });
+  if(rosterIds){
+    // Untuk tanggal tertentu, roster snapshot occurrence adalah sumber kebenaran;
+    // jangan menghapus petugas historis hanya karena assignment master berubah.
+    rosterIds.forEach(function(id){assignedIds[String(id)]=true;});
+  }else{
+    gpsfmRows_('ActivityTeachers').forEach(function(a) {
+      if(String(a.activityId)===String(activityId)&&gpsfmBool_(a.active))assignedIds[String(a.teacherId)]=true;
+    });
+  }
   // Keep the order from the Users sheet; do not alphabetically sort attendance teachers.
   return gpsfmRows_('Users').filter(function(u) {
     return assignedIds[String(u.userId)] && gpsfmBool_(u.active) && gpsfmIsParticipantRole_(u.role);
