@@ -1762,6 +1762,9 @@ function apiSetOccurrenceException(token,activityId,date,status,reason){
  if(['holiday','cancelled','scheduled'].indexOf(status)<0)throw new Error('Status pengecualian tidak valid.');
  if((status==='holiday'||status==='cancelled')&&!reason)throw new Error('Alasan libur atau pembatalan wajib diisi.');
  if(key>Utilities.formatDate(new Date(),'Asia/Jakarta','yyyy-MM-dd'))throw new Error('Pengecualian hanya dapat ditetapkan untuk pertemuan hari ini atau yang sudah lewat.');
+ // Pastikan sheet jadwal tersedia sebelum mengambil lock; helper migrasi
+ // skema dapat meminta script lock sendiri jika sheet belum pernah dibuat.
+ gpsfmEnsureActivityDutySheets_();
  const lock=LockService.getScriptLock();lock.waitLock(20000);
  try{
   const old=gpsfmGetOccurrence_(id,key,true);
