@@ -146,7 +146,7 @@ test('published duty roster matches normalized spreadsheet dates', () => {
   const monthEnd = source.indexOf('\n}', monthStart);
   const monthApi = source.slice(monthStart, monthEnd);
   assert.match(monthApi, /gpsfmDateKey_\(r\.dutyDate\)\.slice\(0,7\)/);
-  assert.match(monthApi, /overrides\[gpsfmDateKey_\(r\.dutyDate\)\]/);
+  assert.match(monthApi, /overrides\[dateKey\]/);
 });
 
 test('saving a duty date updates an existing normalized date row instead of duplicating it', () => {
