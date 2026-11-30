@@ -230,3 +230,12 @@ test('routine history snapshot prefers an active duty row over later inactive du
   assert.match(fn, /currentActive=current&&gpsfmBool_\(current\.values\[cols\.active\]\),rowActive=gpsfmBool_\(row\[cols\.active\]\)/);
   assert.match(fn, /if\(!current\|\|\(!currentActive&&rowActive\)\)/);
 });
+
+
+test('occurrence exception ensures duty sheets before acquiring the global script lock', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiSetOccurrenceException(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.ok(api.indexOf('gpsfmEnsureActivityDutySheets_();') < api.indexOf('lock.waitLock(20000)'));
+});
