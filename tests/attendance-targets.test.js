@@ -146,7 +146,7 @@ test('published duty roster matches normalized spreadsheet dates', () => {
   const monthEnd = source.indexOf('\n}', monthStart);
   const monthApi = source.slice(monthStart, monthEnd);
   assert.match(monthApi, /gpsfmDateKey_\(r\.dutyDate\)\.slice\(0,7\)/);
-  assert.match(monthApi, /overrides\[gpsfmDateKey_\(r\.dutyDate\)\]/);
+  assert.match(monthApi, /overrides\[dateKey\]/);
 });
 
 test('saving a duty date updates an existing normalized date row instead of duplicating it', () => {
@@ -173,4 +173,69 @@ test('saving a duty date updates an active duplicate schedule row before inactiv
   const fn = source.slice(start, end);
   assert.ok(fn.includes("const activeOld=gpsfmFindRowByCriteria_"));
   assert.ok(fn.includes("const old=activeOld||gpsfmFindRowByCriteria_"));
+});
+
+
+test('scheduled attendance roster honors occurrence exceptions and persisted teacher snapshots', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function gpsfmPublishedDutyTeacherIds_(');
+  const end = source.indexOf('\n}', start);
+  const resolver = source.slice(start, end);
+  assert.match(resolver, /gpsfmGetOccurrence_\(activity\.activityId,date\)/);
+  assert.match(resolver, /\['holiday','cancelled'\]\.indexOf\(occurrenceStatus\)>=0\)return \[\]/);
+  assert.match(resolver, /snapshotIds\.map\(String\)/);
+  assert.ok(resolver.indexOf('gpsfmGetOccurrence_') < resolver.indexOf('gpsfmFindRowByCriteria_'));
+});
+
+test('today scheduled activity status uses the published duty roster for non-regular activities', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiGetTodayScheduledActivities(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.match(api, /if\(String\(a\.schedulingMode\|\|'regular'\)!=='regular'\)\{\s*rosterIds=gpsfmAttendanceTeacherIds_\(id,today,a\);/);
+});
+
+test('occurrence exception fallback snapshots the published duty roster, not all active teachers', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiSetOccurrenceException(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.match(api, /gpsfmPublishedDutyTeacherIds_\(a,key,gpsfmActiveTeacherIds_\(id\),true\)/);
+  assert.doesNotMatch(api, /gpsfmOccurrenceTeacherIds_\(old,id\)/);
+});
+
+test('date-specific teacher list uses the published roster snapshot instead of current ActivityTeachers assignments', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiGetActivityTeachers(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.match(api, /if\(rosterIds\)\{[\s\S]*rosterIds\.forEach\(function\(id\)\{assignedIds\[String\(id\)\]=true;\}\);/);
+  assert.match(api, /return assignedIds\[String\(u\.userId\)\] && gpsfmBool_\(u\.active\)/);
+});
+
+
+test('duty calendar displays the same first active override selected by the attendance resolver', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiGetActivityDutyMonth(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.match(api, /if\(Object\.prototype\.hasOwnProperty\.call\(overrides,dateKey\)\)return;/);
+});
+
+test('routine history snapshot prefers an active duty row over later inactive duplicates', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function gpsfmPreparePastActivityDutyRoutineSnapshot_(');
+  const end = source.indexOf('\n}', start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /currentActive=current&&gpsfmBool_\(current\.values\[cols\.active\]\),rowActive=gpsfmBool_\(row\[cols\.active\]\)/);
+  assert.match(fn, /if\(!current\|\|\(!currentActive&&rowActive\)\)/);
+});
+
+
+test('occurrence exception ensures duty sheets before acquiring the global script lock', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiSetOccurrenceException(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.ok(api.indexOf('gpsfmEnsureActivityDutySheets_();') < api.indexOf('lock.waitLock(20000)'));
 });

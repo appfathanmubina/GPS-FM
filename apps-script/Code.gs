@@ -1053,10 +1053,23 @@ function apiGetPJAssignments(token, activityId) {
 
 
 /** Roster absensi berdasarkan jadwal petugas yang telah diterbitkan. Kegiatan reguler tetap memakai seluruh guru aktif. */
-function gpsfmPublishedDutyTeacherIds_(activity,date,baseTeacherIds){
+function gpsfmPublishedDutyTeacherIds_(activity,date,baseTeacherIds,ignoreOccurrenceSnapshot){
  const base=Array.isArray(baseTeacherIds)?baseTeacherIds.map(String):gpsfmActiveTeacherIds_(activity.activityId);
  if(String(activity.schedulingMode||'regular')==='regular')return base;
  if(!gpsfmIsValidAttendanceDate_(date)||gpsfmParseScheduleDays_(activity.schedule).indexOf(gpsfmWeekdayName_(date))<0)return [];
+ // Status pengecualian dan roster snapshot per tanggal harus konsisten di
+ // halaman input, target absensi, dan endpoint penyimpanan.
+ if(!ignoreOccurrenceSnapshot){
+  const occurrence=gpsfmGetOccurrence_(activity.activityId,date);
+  const occurrenceStatus=String((occurrence||{}).status||'scheduled');
+  if(['holiday','cancelled'].indexOf(occurrenceStatus)>=0)return [];
+  if(occurrence&&String(occurrence.teacherIdsJson||'').trim()){
+   try{
+    const snapshotIds=JSON.parse(String(occurrence.teacherIdsJson));
+    if(Array.isArray(snapshotIds)&&snapshotIds.length)return snapshotIds.map(String);
+   }catch(e){}
+  }
+ }
  gpsfmEnsureActivityDutySheets_();
  const override=gpsfmFindRowByCriteria_('ActivityDutySchedules',{activityId:String(activity.activityId),dutyDate:String(date)},{dutyDate:'date'},function(row){return gpsfmBool_(row.active);});
  const mode=String(activity.schedulingMode||'');
@@ -1117,9 +1130,16 @@ function apiGetActivityTeachers(token, activityId, attendanceDate) {
   if (s.user.role !== 'superadmin' && s.user.role !== 'supervisor' && s.user.role !== 'admin_administrasi' && !gpsfmIsPJ_(s.user.userId, activityId)) throw new Error('Anda tidak memiliki akses laporan kegiatan ini.');
   if (!gpsfmActivity_(activityId)) throw new Error('Kegiatan tidak aktif atau tidak ditemukan.');
   const rosterIds = attendanceDate ? gpsfmAttendanceTeacherIds_(activityId,attendanceDate) : null;
-  const assigned = gpsfmRows_('ActivityTeachers').filter(function(a) { return String(a.activityId) === String(activityId) && gpsfmBool_(a.active) && (!rosterIds || rosterIds.indexOf(String(a.teacherId))>=0); });
   const assignedIds = {};
-  assigned.forEach(function(a) { assignedIds[String(a.teacherId)] = true; });
+  if(rosterIds){
+    // Untuk tanggal tertentu, roster snapshot occurrence adalah sumber kebenaran;
+    // jangan menghapus petugas historis hanya karena assignment master berubah.
+    rosterIds.forEach(function(id){assignedIds[String(id)]=true;});
+  }else{
+    gpsfmRows_('ActivityTeachers').forEach(function(a) {
+      if(String(a.activityId)===String(activityId)&&gpsfmBool_(a.active))assignedIds[String(a.teacherId)]=true;
+    });
+  }
   // Keep the order from the Users sheet; do not alphabetically sort attendance teachers.
   return gpsfmRows_('Users').filter(function(u) {
     return assignedIds[String(u.userId)] && gpsfmBool_(u.active) && gpsfmIsParticipantRole_(u.role);
@@ -1453,7 +1473,10 @@ function apiGetActivityDutyMonth(token,activityId,month){
  gpsfmRows_('ActivityDutySchedules').forEach(function(r){
   if(String(r.activityId)!==String(activityId)||!gpsfmBool_(r.active)||gpsfmDateKey_(r.dutyDate).slice(0,7)!==parts.prefix)return;
   let ids=[];try{ids=JSON.parse(String(r.teacherIdsJson||'[]'));}catch(e){}
-  overrides[gpsfmDateKey_(r.dutyDate)]={teacherIds:Array.isArray(ids)?ids.map(String):[],status:String(r.status||'draft'),source:String(r.source||'manual'),notes:String(r.notes||''),updatedAt:String(r.updatedAt||'')};
+  const dateKey=gpsfmDateKey_(r.dutyDate);
+  // Selaraskan dengan resolver penyimpanan yang memilih baris aktif pertama.
+  if(Object.prototype.hasOwnProperty.call(overrides,dateKey))return;
+  overrides[dateKey]={teacherIds:Array.isArray(ids)?ids.map(String):[],status:String(r.status||'draft'),source:String(r.source||'manual'),notes:String(r.notes||''),updatedAt:String(r.updatedAt||'')};
  });
  const lastDay=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),days=[];
  for(let day=1;day<=lastDay;day++){
@@ -1514,7 +1537,9 @@ function gpsfmPreparePastActivityDutyRoutineSnapshot_(activity,weekday,teacherId
  values.forEach(function(row,index){
   if(String(row[cols.activityId])!==String(activity.activityId))return;
   const date=gpsfmDateKey_(row[cols.dutyDate]);
-  if(date)byDate[date]={rowNumber:index+2,values:row};
+  if(!date)return;
+  const current=byDate[date],currentActive=current&&gpsfmBool_(current.values[cols.active]),rowActive=gpsfmBool_(row[cols.active]);
+  if(!current||(!currentActive&&rowActive))byDate[date]={rowNumber:index+2,values:row};
  });
  const pending=[],updates=[],now=gpsfmNow_();let count=0;
  while(cursor<=end){
@@ -1737,9 +1762,19 @@ function apiSetOccurrenceException(token,activityId,date,status,reason){
  if(['holiday','cancelled','scheduled'].indexOf(status)<0)throw new Error('Status pengecualian tidak valid.');
  if((status==='holiday'||status==='cancelled')&&!reason)throw new Error('Alasan libur atau pembatalan wajib diisi.');
  if(key>Utilities.formatDate(new Date(),'Asia/Jakarta','yyyy-MM-dd'))throw new Error('Pengecualian hanya dapat ditetapkan untuk pertemuan hari ini atau yang sudah lewat.');
+ // Pastikan sheet jadwal tersedia sebelum mengambil lock; helper migrasi
+ // skema dapat meminta script lock sendiri jika sheet belum pernah dibuat.
+ gpsfmEnsureActivityDutySheets_();
  const lock=LockService.getScriptLock();lock.waitLock(20000);
  try{
-  const old=gpsfmGetOccurrence_(id,key,true),ids=gpsfmOccurrenceTeacherIds_(old,id);
+  const old=gpsfmGetOccurrence_(id,key,true);
+  let ids=[];
+  if(old&&String(old.teacherIdsJson||'').trim()){
+   try{const snapshot=JSON.parse(String(old.teacherIdsJson));if(Array.isArray(snapshot))ids=snapshot.map(String);}catch(e){}
+  }
+  // Jika occurrence lama belum memiliki snapshot, ambil roster terbit untuk
+  // tanggal tersebut, bukan seluruh guru aktif kegiatan.
+  if(!ids.length)ids=gpsfmPublishedDutyTeacherIds_(a,key,gpsfmActiveTeacherIds_(id),true);
   gpsfmSaveOccurrence_(id,key,status,status==='scheduled'?'':reason,s.user.userId,ids,true);
   try{gpsfmAudit_(s.user.userId,'SET_OCCURRENCE_EXCEPTION','ActivityOccurrences',id,{date:key,status:status,reason:reason});}
   catch(auditError){console.error('[GPSFM_AUDIT_FAILED] apiSetOccurrenceException: '+auditError.message);}
@@ -1866,7 +1901,9 @@ function apiGetTodayScheduledActivities(token) {
       let rosterIds = activeTeacherAssignments.filter(function(row) {
         return String(row.activityId) === id;
       }).map(function(row) { return String(row.teacherId); });
-      if (occurrence && occurrence.teacherIdsJson) {
+      if(String(a.schedulingMode||'regular')!=='regular'){
+        rosterIds=gpsfmAttendanceTeacherIds_(id,today,a);
+      }else if (occurrence && occurrence.teacherIdsJson) {
         try {
           const snapshotIds = JSON.parse(String(occurrence.teacherIdsJson));
           if (Array.isArray(snapshotIds)) rosterIds = snapshotIds.map(String);
