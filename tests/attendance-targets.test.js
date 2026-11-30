@@ -203,3 +203,13 @@ test('occurrence exception fallback snapshots the published duty roster, not all
   assert.match(api, /gpsfmPublishedDutyTeacherIds_\\(a,key,gpsfmActiveTeacherIds_\\(id\\),true\\)/);
   assert.doesNotMatch(api, /gpsfmOccurrenceTeacherIds_\\(old,id\\)/);
 });
+
+
+test('date-specific teacher list uses the published roster snapshot instead of current ActivityTeachers assignments', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiGetActivityTeachers(');
+  const end = source.indexOf('\\n}', start);
+  const api = source.slice(start, end);
+  assert.match(api, /if\\(rosterIds\\)\\{[\\s\\S]*rosterIds\\.forEach\\(function\\(id\\)\\{assignedIds\\[String\\(id\\)\\]=true;\\}\\);/);
+  assert.match(api, /return assignedIds\\[String\\(u\\.userId\\)\\] && gpsfmBool_\\(u\\.active\\)/);
+});
