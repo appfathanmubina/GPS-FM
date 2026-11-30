@@ -212,3 +212,21 @@ test('date-specific teacher list uses the published roster snapshot instead of c
   assert.match(api, /if\(rosterIds\)\{[\s\S]*rosterIds\.forEach\(function\(id\)\{assignedIds\[String\(id\)\]=true;\}\);/);
   assert.match(api, /return assignedIds\[String\(u\.userId\)\] && gpsfmBool_\(u\.active\)/);
 });
+
+
+test('duty calendar displays the same first active override selected by the attendance resolver', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiGetActivityDutyMonth(');
+  const end = source.indexOf('\n}', start);
+  const api = source.slice(start, end);
+  assert.match(api, /if\(Object\.prototype\.hasOwnProperty\.call\(overrides,dateKey\)\)return;/);
+});
+
+test('routine history snapshot prefers an active duty row over later inactive duplicates', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function gpsfmPreparePastActivityDutyRoutineSnapshot_(');
+  const end = source.indexOf('\n}', start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /currentActive=current&&gpsfmBool_\(current\.values\[cols\.active\]\),rowActive=gpsfmBool_\(row\[cols\.active\]\)/);
+  assert.match(fn, /if\(!current\|\|\(!currentActive&&rowActive\)\)/);
+});
