@@ -1473,7 +1473,10 @@ function apiGetActivityDutyMonth(token,activityId,month){
  gpsfmRows_('ActivityDutySchedules').forEach(function(r){
   if(String(r.activityId)!==String(activityId)||!gpsfmBool_(r.active)||gpsfmDateKey_(r.dutyDate).slice(0,7)!==parts.prefix)return;
   let ids=[];try{ids=JSON.parse(String(r.teacherIdsJson||'[]'));}catch(e){}
-  overrides[gpsfmDateKey_(r.dutyDate)]={teacherIds:Array.isArray(ids)?ids.map(String):[],status:String(r.status||'draft'),source:String(r.source||'manual'),notes:String(r.notes||''),updatedAt:String(r.updatedAt||'')};
+  const dateKey=gpsfmDateKey_(r.dutyDate);
+  // Selaraskan dengan resolver penyimpanan yang memilih baris aktif pertama.
+  if(Object.prototype.hasOwnProperty.call(overrides,dateKey))return;
+  overrides[dateKey]={teacherIds:Array.isArray(ids)?ids.map(String):[],status:String(r.status||'draft'),source:String(r.source||'manual'),notes:String(r.notes||''),updatedAt:String(r.updatedAt||'')};
  });
  const lastDay=new Date(Date.UTC(parts.year,parts.month,0)).getUTCDate(),days=[];
  for(let day=1;day<=lastDay;day++){
@@ -1534,7 +1537,9 @@ function gpsfmPreparePastActivityDutyRoutineSnapshot_(activity,weekday,teacherId
  values.forEach(function(row,index){
   if(String(row[cols.activityId])!==String(activity.activityId))return;
   const date=gpsfmDateKey_(row[cols.dutyDate]);
-  if(date)byDate[date]={rowNumber:index+2,values:row};
+  if(!date)return;
+  const current=byDate[date],currentActive=current&&gpsfmBool_(current.values[cols.active]),rowActive=gpsfmBool_(row[cols.active]);
+  if(!current||(!currentActive&&rowActive))byDate[date]={rowNumber:index+2,values:row};
  });
  const pending=[],updates=[],now=gpsfmNow_();let count=0;
  while(cursor<=end){
