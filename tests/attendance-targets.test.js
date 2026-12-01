@@ -239,3 +239,15 @@ test('occurrence exception ensures duty sheets before acquiring the global scrip
   const api = source.slice(start, end);
   assert.ok(api.indexOf('gpsfmEnsureActivityDutySheets_();') < api.indexOf('lock.waitLock(20000)'));
 });
+
+
+test('historical occurrence snapshots use each date published duty roster, not current master roster', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function gpsfmSnapshotPastOccurrences_(');
+  const end = source.indexOf('\n}', start);
+  const fn = source.slice(start, end);
+  assert.match(fn, /gpsfmPublishedDutyTeacherIds_\(a,date,teacherIds\)/);
+  assert.match(fn, /if\(!publishedIds\.length\)return;/);
+  assert.match(fn, /teacherIdsJson:JSON\.stringify\(publishedIds\)/);
+  assert.doesNotMatch(fn, /teacherIdsJson:JSON\.stringify\(teacherIds\|\|\[\]\)/);
+});
