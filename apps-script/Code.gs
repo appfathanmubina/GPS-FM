@@ -1670,7 +1670,12 @@ function gpsfmSnapshotPastOccurrences_(activityId,teacherIds,lockAlreadyHeld){
     candidateDates.forEach(function(date){
       const key=String(activityId)+'|'+date;
       if(existing[key])return;
-      const obj={occurrenceId:gpsfmId_(),activityId:String(activityId),occurrenceDate:date,status:'scheduled',reason:'',teacherIdsJson:JSON.stringify(teacherIds||[]),updatedBy:'',updatedAt:now,createdAt:now};
+      // Snapshot harus mengikuti jadwal petugas yang benar-benar diterbitkan
+      // untuk tanggal tersebut, bukan roster master saat ini. Ini menjaga
+      // penugasan historis ketika ActivityTeachers berubah.
+      const publishedIds=gpsfmPublishedDutyTeacherIds_(a,date,teacherIds);
+      if(!publishedIds.length)return;
+      const obj={occurrenceId:gpsfmId_(),activityId:String(activityId),occurrenceDate:date,status:'scheduled',reason:'',teacherIdsJson:JSON.stringify(publishedIds),updatedBy:'',updatedAt:now,createdAt:now};
       pending.push(headers.map(function(h){return Object.prototype.hasOwnProperty.call(obj,h)?obj[h]:'';}));
       existing[key]=true;
     });
