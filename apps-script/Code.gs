@@ -1106,11 +1106,22 @@ function gpsfmAttendanceRowsForActivityDate_(sheet,activityId,date,headers){
   if(!Object.prototype.hasOwnProperty.call(cols,h))throw new Error('Kolom Attendance tidak lengkap: '+h);
  });
  const activityCol=cols.activityId+1,dateCol=cols.attendanceDate+1;
- const activityValues=sheet.getRange(2,activityCol,lastRow-1,1).getValues();
- const dateValues=sheet.getRange(2,dateCol,lastRow-1,1).getValues();
+ // Cari baris kegiatan dengan TextFinder, bukan menarik seluruh kolom
+ // activityId dan attendanceDate ke memori pada setiap penyimpanan.
+ const activityMatches=sheet.getRange(2,activityCol,lastRow-1,1)
+  .createTextFinder(String(activityId)).matchEntireCell(true).matchCase(true).findAll();
+ const activityRows=activityMatches.map(function(cell){return cell.getRow();}).sort(function(a,b){return a-b;});
  const rowNumbers=[];
- for(let i=0;i<lastRow-1;i++){
-  if(String(activityValues[i][0])===String(activityId)&&gpsfmDateKey_(dateValues[i][0])===String(date))rowNumbers.push(i+2);
+ let scanStart=0;
+ while(scanStart<activityRows.length){
+  let scanEnd=scanStart+1;
+  while(scanEnd<activityRows.length&&activityRows[scanEnd]===activityRows[scanEnd-1]+1)scanEnd++;
+  const first=activityRows[scanStart],count=scanEnd-scanStart;
+  const dateBlock=sheet.getRange(first,dateCol,count,1).getValues();
+  dateBlock.forEach(function(values,index){
+   if(gpsfmDateKey_(values[0])===String(date))rowNumbers.push(first+index);
+  });
+  scanStart=scanEnd;
  }
  const rows=[];
  let start=0;
@@ -1281,9 +1292,9 @@ function apiSaveAttendanceBatch(token, data) {
 
   const lock=LockService.getScriptLock();
   const lockRequestedAt=Date.now();
-  lock.waitLock(10000);
-  timing.lockWaitMs=Date.now()-lockRequestedAt;mark=Date.now();
   try{
+    lock.waitLock(10000);
+    timing.lockWaitMs=Date.now()-lockRequestedAt;mark=Date.now();
     // Re-check inside the same project lock used by period locking; prevents a save racing with a lock operation.
     const lockedPeriod= gpsfmRows_('Periods').find(function(x){return Number(x.year)===Number(period[0])&&Number(x.month)===Number(period[1]);});
     if(lockedPeriod&&String(lockedPeriod.status)==='locked')throw new Error('Periode laporan sudah dikunci. Muat ulang halaman sebelum menyimpan.');
@@ -1350,7 +1361,13 @@ function apiSaveAttendanceBatch(token, data) {
     if(insertRows.length)attendanceSheet.getRange(attendanceSheet.getLastRow()+1,1,insertRows.length,attendanceHeaders.length).setValues(insertRows);
     if(auditRows.length)auditSheet.getRange(auditSheet.getLastRow()+1,1,auditRows.length,auditHeaders.length).setValues(auditRows);
     timing.writeAttendanceMs=Date.now()-mark;
-  }finally{lock.releaseLock();}
+  }catch(error){
+    timing.totalMs=Date.now()-startedAt;
+    console.error('[GPSFM_ATTENDANCE_FAILED] '+JSON.stringify({entryCount:normalized.length,timing:timing,error:String(error&&error.message||error)}));
+    throw error;
+  }finally{
+    if(lock.hasLock())lock.releaseLock();
+  }
   timing.totalMs=Date.now()-startedAt;
   console.log('[GPSFM_ATTENDANCE_TIMING] '+JSON.stringify({entryCount:normalized.length,timing:timing}));
   return {ok:true,saved:normalized.length};

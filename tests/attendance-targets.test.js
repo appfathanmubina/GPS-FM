@@ -274,3 +274,28 @@ test('superadmin dashboard uses a dedicated global summary without changing pers
   assert.match(dashboard, /me\.role==='superadmin'\?'apiGetSuperadminDashboardSummary':'apiGetMonthlyReport'/);
   assert.match(dashboard, /r\.totalRecords/);
 });
+
+
+
+test('attendance lookup narrows sheet reads to rows matching the activity before checking dates', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function gpsfmAttendanceRowsForActivityDate_(');
+  const end = source.indexOf('\n}', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const helper = source.slice(start, end);
+  assert.match(helper, /createTextFinder\(String\(activityId\)\)\.matchEntireCell\(true\)/);
+  assert.match(helper, /activityMatches\.map\(function\(cell\)\{return cell\.getRow\(\);\}\)/);
+  assert.match(helper, /gpsfmDateKey_\(values\[0\]\)===String\(date\)/);
+  assert.doesNotMatch(helper, /getRange\(2,activityCol,lastRow-1,1\)\.getValues\(\)/);
+  assert.doesNotMatch(helper, /getRange\(2,dateCol,lastRow-1,1\)\.getValues\(\)/);
+});
+
+test('batch attendance save logs stage timing on server-side failure and releases only an acquired lock', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../apps-script/Code.gs'), 'utf8');
+  const start = source.indexOf('function apiSaveAttendanceBatch(');
+  const end = source.indexOf('\nfunction apiSaveAttendance(', start);
+  const batch = source.slice(start, end);
+  assert.match(batch, /catch\(error\)\{[\s\S]*GPSFM_ATTENDANCE_FAILED/);
+  assert.match(batch, /if\(lock\.hasLock\(\)\)lock\.releaseLock\(\)/);
+});

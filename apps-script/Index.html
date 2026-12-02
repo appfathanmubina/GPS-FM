@@ -795,7 +795,7 @@ window.addEventListener('message',function(event){
   });
  }
 });
-function gpsfmFriendlyErrorMessage(error,fallback){const message=String(error&&error.message||error||'').trim();if(/networkerror|connection failure|failed to fetch|network request failed|rpc.*connection|connection.*lost/i.test(message))return 'Koneksi ke server terputus. Klik tombol Muat Ulang atau segarkan halaman untuk mencoba kembali.';return message||fallback||'Terjadi kesalahan.';}
+function gpsfmFriendlyErrorMessage(error,fallback){const message=String(error&&error.message||error||'').trim();if(/networkerror|connection failure|failed to fetch|network request failed|rpc.*connection|connection.*lost/i.test(message))return 'Koneksi ke server terputus sebelum hasil penyimpanan diterima. Muat ulang daftar guru dan periksa apakah absensi sudah tercatat sebelum mencoba simpan kembali.';return message||fallback||'Terjadi kesalahan.';}
 function call(name,...args){return new Promise((resolve,reject)=>{if(!window.google||!google.script||!google.script.run){reject(new Error('Aplikasi harus dibuka melalui URL Web App Google Apps Script.'));return;}google.script.run.withSuccessHandler(result=>{if(gpsfmMutatingApi.test(name))gpsfmInvalidatePageCache();resolve(result);}).withFailureHandler(e=>reject(new Error(gpsfmFriendlyErrorMessage(e,'Terjadi kesalahan.'))))[name](...args);});}
 function gpsfmStorageGet(storage,key){try{return storage.getItem(key)||'';}catch(e){return '';}}
 function gpsfmStorageSet(storage,key,value){try{storage.setItem(key,value);return true;}catch(e){return false;}}
